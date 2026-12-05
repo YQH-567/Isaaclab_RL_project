@@ -78,6 +78,10 @@ class LebaiCubeLiftEnvCfg(LiftEnvCfg):
         # post init of parent
         super().__post_init__()
 
+        self.sim.physx.gpu_collision_stack_size = 2**31
+
+        # Aggregate 碰撞对容量
+        self.sim.physx.gpu_total_aggregate_pairs_capacity = 2**22
         # Set Lebai as robot
         self.scene.robot = LEBAI_LM3_LMG90_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 
@@ -150,12 +154,12 @@ class LebaiCubeLiftEnvCfg(LiftEnvCfg):
 
 
         # Main target nut: dynamically simulated
-        self.scene.object = make_nut_cfg(
-            "Object",
-            [0.40, 0.0, 0.055],
-            yaw=0.0,
-            display_only=False,
-        )
+        # self.scene.object = make_nut_cfg(
+        #     "Object",
+        #     [0.40, 0.0, 0.055],
+        #     yaw=0.0,
+        #     display_only=False,
+        # )
 
         # # Additional nuts: visualization only
         # self.scene.nut_01 = make_nut_cfg(
@@ -177,6 +181,34 @@ class LebaiCubeLiftEnvCfg(LiftEnvCfg):
         # self.scene.nut_05 = make_nut_cfg(
         #     "Nut_05", [0.48, 0.10, 0.055], yaw=-0.7, #display_only=True
         # )
+        
+    # 上面是加真螺母的内容，下面是我用solidworks的道具
+        self.scene.object = RigidObjectCfg(
+            prim_path="{ENV_REGEX_NS}/Object",
+            init_state=RigidObjectCfg.InitialStateCfg(pos=[0.4,0.0,0.055],rot=[1,0,0,0]),
+
+            spawn=sim_utils.UsdFileCfg(
+                usd_path="/home/l/isaac_space_01/components/nut18_1.usd",
+            scale=(0.2,0.2,0.2),
+
+                # 物体质量
+                mass_props=sim_utils.MassPropertiesCfg(
+                    mass=0.02,
+                ),
+
+                # 刚体属性
+                rigid_props=sim_utils.RigidBodyPropertiesCfg(
+                    disable_gravity=False,
+                ),
+
+                # 银色金属外观
+                visual_material=sim_utils.PreviewSurfaceCfg(
+                    diffuse_color=(0.7, 0.7, 0.7),
+                    metallic=0.9,
+                    roughness=0.3,
+                ),
+            ),
+        )
 
 
         # Listens to the required transforms

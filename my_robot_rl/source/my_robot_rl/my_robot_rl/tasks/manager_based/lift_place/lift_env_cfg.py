@@ -24,7 +24,7 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 
 from . import mdp
 #增加相机或者传感器
-from isaaclab.sensors import CameraCfg
+#from isaaclab.sensors import CameraCfg
 import isaaclab.sim as sim_utils
 
 
@@ -91,54 +91,6 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
         spawn=sim_utils.DomeLightCfg(color=(0.75, 0.75, 0.75), intensity=3000.0),
     )
 
-    # # camera
-    # # Wrist camera: Orbbec Astra Pro Plus RGB
-    # wrist_camera = CameraCfg(
-    #     # 必须替换为 LM3 USD 中真实存在的末端刚体 Link 路径
-    #     prim_path="{ENV_REGEX_NS}/Robot/lebai_lm3/link_6/WristCamera",
-
-    #     update_period=0.04,  # 10 Hz，10HZ训练出来发现不太行，现在换成25HZ
-    #     height=180,
-    #     width=320,
-    #     data_types=["rgb", "distance_to_image_plane"],
-
-    #     spawn=sim_utils.PinholeCameraCfg(
-    #         focal_length=15.3,
-    #         horizontal_aperture=20.955,
-    #         clipping_range=(0.1, 10.0),
-    #     ),
-
-    #     offset=CameraCfg.OffsetCfg(
-    #         pos=(0.0, 0.08, -0.02),
-    #         #rot=(1.0, 0.0, 0.0, 0.0),
-    #         # 相对 link_6 的 X 轴旋转 +10°
-    #         #rot=(0.9962, 0.0872, 0.0, 0.0),
-    #         rot=(0.9848, 0.1736, 0.0, 0.0),  #X 轴旋转 +20°
-    #         convention="ros",
-    #     ),
-    # )
-
-    # # Overhead camera: Intel RealSense D435 RGB
-    # front_camera = CameraCfg(
-    #     prim_path="{ENV_REGEX_NS}/FrontCamera",
-
-    #     update_period=0.04,  #这里也是
-    #     height=180,
-    #     width=320,
-    #     data_types=["rgb", "distance_to_image_plane"],
-
-    #     spawn=sim_utils.PinholeCameraCfg(
-    #         focal_length=15.3,
-    #         horizontal_aperture=20.955,
-    #         clipping_range=(0.1, 10.0),
-    #     ),
-
-    #     offset=CameraCfg.OffsetCfg(
-    #         pos=(0.25, -0.00, 1.20),
-    #         rot=(0.0, 1.0, 0.0, 0.0),
-    #         convention="ros",
-    #     ),
-    # )
 
 ##
 # MDP settings
@@ -213,25 +165,33 @@ class EventCfg:
 # reward V5版本和V6版本，这个V5其实跟没写是一样的，效果出来一模一样
 @configclass
 class RewardsCfg:
-    """这个act应该都不涉及这个奖励函数"""
+    """Reward terms for the MDP."""
 
+    reaching_object = RewTerm(func=mdp.object_ee_distance, params={"std": 0.1}, weight=1.0)
 
-    action_rate = RewTerm(
-        func=mdp.action_rate_l2,
-        #weight=-1e-0,
-        weight=-10.0
+    lifting_object = RewTerm(func=mdp.object_is_lifted, params={"minimal_height": 0.04}, weight=15.0)
+
+    object_goal_tracking = RewTerm(
+        func=mdp.object_goal_distance,
+        params={"std": 0.3, "minimal_height": 0.04, "command_name": "object_pose"},
+        weight=16.0,
     )
+
+    object_goal_tracking_fine_grained = RewTerm(
+        func=mdp.object_goal_distance,
+        params={"std": 0.05, "minimal_height": 0.04, "command_name": "object_pose"},
+        weight=5.0,
+    )
+
+    # action penalty
+    action_rate = RewTerm(func=mdp.action_rate_l2, weight=-1e-4)
 
     joint_vel = RewTerm(
         func=mdp.joint_vel_l2,
-        params={
-            "asset_cfg": SceneEntityCfg(
-                "robot", joint_names=["joint_[1-6]"]
-            ),
-        },
-        # weight=-1e-0,
-        weight=-10.0
+        weight=-1e-4,
+        params={"asset_cfg": SceneEntityCfg("robot")},
     )
+
 
 
 @configclass

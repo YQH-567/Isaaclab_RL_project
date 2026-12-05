@@ -47,10 +47,10 @@ class LebaiCubeLiftEnvCfg(joint_pos_env_cfg.LebaiCubeLiftEnvCfg):
                 use_relative_mode=False,   #绝对模型下不能使用scale
                 ik_method="dls",
                 ik_params={"lambda_val": 0.01, "k_val": 1.0}),
-            body_offset=DifferentialInverseKinematicsActionCfg.OffsetCfg(pos=[0.0, 0.0, 0.21]),# 这里测量过Lebai的距离是0.18m,用vscode预览测量的
+            body_offset=DifferentialInverseKinematicsActionCfg.OffsetCfg(pos=[0.0, 0.0, 0.18]),# 这里测量过Lebai的距离是0.18m,用vscode预览测量的
         )
         # 2. 🔥 同步修改传感器的偏移
-        self.scene.ee_frame.target_frames[0].offset.pos = [0.0, 0.0, 0.21]
+        self.scene.ee_frame.target_frames[0].offset.pos = [0.0, 0.0, 0.18]
 
 
 

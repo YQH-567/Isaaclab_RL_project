@@ -608,7 +608,12 @@ python scripts/skrl/train.py \
 <img src="./docx/lift抖动不够平稳版本.gif" controls width="400"> <img src="./docx/有点抖动版本的lift的tensorboard效果图.png" width=400>
 
 #### 3.调节PD让响应时间变长之后，不改变官方的奖励函数，也不加夹爪门控
-适当延长响应时间是有效果的，效果很显著,这里怎么分析这个结果呢，每一个奖励和惩罚的趋势都是基本正确的，每个奖励函数都用上了，没有曲线是0,但是机械臂因为一直抓取同一个位置的物体，然后机械臂发现，它踢开它，然后再去抓取，得到的奖励更多，虽然惩罚会多一点，但是总奖励还在增加，所以机械臂最后学会了把方块踢远再抓   这里的启动训练和评估的指令是：
+适当延长响应时间是有效果的，效果很显著,这里怎么分析这个结果呢，每一个奖励和惩罚的趋势都是基本正确的，每个奖励函数都用上了，没有曲线是0,但是机械臂因为一直抓取同一个位置的物体，然后机械臂发现，它踢开它，然后再去抓取，得到的奖励更多，虽然惩罚会多一点，但是总奖励还在增加，所以机械臂最后学会了把方块踢远再抓   
+这里机械臂耍小聪明的视频，这是最软那一版的PD：
+
+<img src="./docx/使用更软的PD之后反复抛起来的画面.gif" width=400>
+
+这里的启动训练和评估的指令是：
 
 ```bash
 python /home/l/isaac_space_01/my_robot_rl/scripts/skrl/train.py --task=Isaac-Lift-Cube-LebaiNew-v0 --headless --num_envs=4096       #这是训练，num_envs可以自己调整根据自己情况
@@ -634,7 +639,10 @@ python /home/l/isaac_space_01/my_robot_rl/scripts/skrl/play.py --task=Isaac-Lift
 输入下面这个条件并按 Enter：
 `env.unwrapped.episode_length_buf[0].item() == round(4.9 / env.unwrapped.step_dt)`
 
-### 3.12 加随机域化怎么做，为什么这么做
+### 3.12 增加工业场景建模和算法训练
+
+
+### 3.13 加随机域化怎么做，为什么这么做
 
 | 实验目的 | 建议 iterations | 选择原因 |
 |---|---|---|
@@ -642,8 +650,5 @@ python /home/l/isaac_space_01/my_robot_rl/scripts/skrl/play.py --task=Isaac-Lift
 | 当前成功策略的平稳性微调 | 300 | 小幅调整，避免长训练破坏已有能力 |
 | 初步位置随机化 | 500 | 让策略适应更广的初始状态 |
 | 更大范围的随机化或从头训练 | 1000–1500 起 | 根据成功率是否收敛决定追加 |
-### 3.13 Lebai TrayPlace V1 固定场景（待物理验证）
 
-新增 Manager-Based 任务 `Isaac-Lebai-TrayPlace-v0`，复用 LiftNew 的 LM3+LMG90 USD、PD、mimic 及 7 维动作。场景含本地五块真实静态碰撞体料槽、工作台和长方体工件。本轮未训练 PPO，未修改旧任务或训练结果。
 
-文件清单、坐标/候选尺寸、1-env 静置与 IK、16-env reset、四壁碰撞测试和截图命令见 [TrayPlace V1 说明](TRAY_PLACE_V1.md)。当前会话缺少可用 NVIDIA 驱动，物理检查尚未实测，尺寸尚未最终确认。
