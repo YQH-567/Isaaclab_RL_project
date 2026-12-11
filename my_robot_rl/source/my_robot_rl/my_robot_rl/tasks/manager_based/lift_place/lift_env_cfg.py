@@ -6,7 +6,13 @@
 from dataclasses import MISSING
 
 import isaaclab.sim as sim_utils
-from isaaclab.assets import ArticulationCfg, AssetBaseCfg, DeformableObjectCfg, RigidObjectCfg
+from isaaclab.assets import (
+    ArticulationCfg,
+    AssetBaseCfg,
+    DeformableObjectCfg,
+    RigidObjectCfg,
+    RigidObjectCollectionCfg,
+)
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -44,8 +50,10 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
     robot: ArticulationCfg = MISSING
     # end-effector sensor: will be populated by agent env cfg
     ee_frame: FrameTransformerCfg = MISSING
-    # target object: will be populated by agent env cfg
+    # target object (nut18_1): will be populated by agent env cfg
     object: RigidObjectCfg | DeformableObjectCfg = MISSING
+    # clutter / micro-stacked mixed industrial parts (optional collection populated by agent env cfg)
+    clutter_parts: RigidObjectCollectionCfg | None = None
 
     # Table
     table = AssetBaseCfg(
@@ -148,15 +156,36 @@ class ObservationsCfg:    #从这里看你的输入是几维
 class EventCfg:
     """Configuration for events."""
 
+    set_part_masses = EventTerm(
+        func=mdp.apply_cnc_part_masses,
+        mode="startup",
+        params={
+            "target_mass": 0.035,
+            "clutter_mass_by_prefix": {
+                "nut18": 0.040,
+                "shaft_sleeve": 0.065,
+                "shaft_": 0.115,
+                "tool1": 0.185,
+                "tool2": 0.290,
+            },
+            "target_cfg": SceneEntityCfg("object"),
+            "clutter_cfg": SceneEntityCfg("clutter_parts"),
+        },
+    )
+
     reset_all = EventTerm(func=mdp.reset_scene_to_default, mode="reset")
 
     reset_object_position = EventTerm(
-        func=mdp.reset_root_state_uniform,
+        func=mdp.reset_micro_stacked_parts,
         mode="reset",
         params={
-            "pose_range": {"x": (-0.1, 0.1), "y": (-0.25, 0.25), "z": (0.0, 0.0)},
-            "velocity_range": {},
-            "asset_cfg": SceneEntityCfg("object", body_names="Object"),
+            "pile_center": (0.40, 0.02),
+            "center_jitter": (0.02, 0.03),
+            "global_yaw_range": (-0.30, 0.30),
+            "slot_xy_jitter": 0.005,
+            "upper_xy_jitter": 0.008,
+            "target_cfg": SceneEntityCfg("object"),
+            "clutter_cfg": SceneEntityCfg("clutter_parts"),
         },
     )
 
@@ -243,7 +272,7 @@ class LiftEnvCfg(ManagerBasedRLEnvCfg):
         """Post initialization."""
         # general settings
         self.decimation = 2
-        self.episode_length_s = 10.0   #place那个状态机需要10秒
+        self.episode_length_s = 15.0   # 微堆叠沉降 + 垂直提取 + 搬运放置完整周期需要约12-14秒
         # simulation settings
         self.sim.dt = 0.01  # 100Hz
         self.sim.render_interval = self.decimation

@@ -640,6 +640,7 @@ python /home/l/isaac_space_01/my_robot_rl/scripts/skrl/play.py --task=Isaac-Lift
 `env.unwrapped.episode_length_buf[0].item() == round(4.9 / env.unwrapped.step_dt)`
 
 ### 3.12 增加工业场景建模和算法训练
+#### 1.增加5种CAD零件，建立微堆叠的场景，然后指定抓nut18_1
 
 
 ### 3.13 加随机域化怎么做，为什么这么做

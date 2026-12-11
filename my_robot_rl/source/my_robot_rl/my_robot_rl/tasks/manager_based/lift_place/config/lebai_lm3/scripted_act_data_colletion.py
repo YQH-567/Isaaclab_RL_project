@@ -27,6 +27,7 @@ parser.add_argument(
     "--disable_fabric", action="store_true", default=False, help="Disable fabric and use USD I/O operations."
 )
 parser.add_argument("--num_envs", type=int, default=1, help="Number of environments to simulate.")
+parser.add_argument("--max_steps", type=int, default=0, help="Optional max control steps (0 = run until closed).")
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
 # parse the arguments
@@ -73,24 +74,26 @@ class PickSmState:
     APPROACH_ABOVE_OBJECT = wp.constant(1)
     APPROACH_OBJECT = wp.constant(2)
     GRASP_OBJECT = wp.constant(3)
-    LIFT_OBJECT = wp.constant(4)
-    PLACE_OBJECT = wp.constant(5)   # 放置后抬起
-    RELEASE_OBJECT = wp.constant(6)  #末端保持在放置点，夹爪打开；单独计时，确保物体有足够时间释放。
-    RETREAT = wp.constant(7) #夹爪保持打开，末端移动到放置点上方的安全位置。
-    DONE = wp.constant(8)    #增加的完成状态
+    EXTRACT_UP = wp.constant(4)      # 微堆叠场景：先垂直向上安全提取出料堆，避免斜向拖碰周边零件
+    LIFT_OBJECT = wp.constant(5)     # 搬运至放置料盘正上方
+    PLACE_OBJECT = wp.constant(6)    # 下降至放置点
+    RELEASE_OBJECT = wp.constant(7)  # 末端保持在放置点，夹爪打开释放零件
+    RETREAT = wp.constant(8)         # 夹爪保持打开，末端抬回放置点上方安全位置
+    DONE = wp.constant(9)            # 完成状态
 
 
 class PickSmWaitTime:
     """切换前状态的额外等待时间（单位为秒）."""
 
-    REST = wp.constant(0.2)
-    APPROACH_ABOVE_OBJECT = wp.constant(0.8)  # 原本是0.5
-    APPROACH_OBJECT = wp.constant(0.6)    # 原本是0.6
-    GRASP_OBJECT = wp.constant(1.0)   # 👈 这里就是闭合夹爪的等待时间（秒）原本是0.3秒
-    LIFT_OBJECT = wp.constant(1.0)   # 原本是1.0秒
-    PLACE_OBJECT = wp.constant(1.2)
-    RELEASE_OBJECT = wp.constant(1.0)
-    RETREAT = wp.constant(0.5)
+    REST = wp.constant(0.8)                  # 等待微堆叠15个零件重力自然沉降稳定
+    APPROACH_ABOVE_OBJECT = wp.constant(0.5)
+    APPROACH_OBJECT = wp.constant(0.5)
+    GRASP_OBJECT = wp.constant(0.8)          # 闭合夹爪稳定夹紧 nut18_1
+    EXTRACT_UP = wp.constant(0.3)            # 垂直提出料堆后短暂稳定
+    LIFT_OBJECT = wp.constant(0.5)
+    PLACE_OBJECT = wp.constant(0.6)
+    RELEASE_OBJECT = wp.constant(0.8)
+    RETREAT = wp.constant(0.4)
     DONE = wp.constant(0.2)   
 
 
@@ -145,7 +148,11 @@ def infer_state_machine(
                 sm_state[tid] = PickSmState.APPROACH_OBJECT
                 sm_wait_time[tid] = 0.0
     elif state == PickSmState.APPROACH_OBJECT:
-        des_ee_pose[tid] = object_pose[tid]   #APPROACH_OBJECT 当前直接将末端目标设为物体的根位姿，相当于末端目标与物体中心重合，这里刚好是因为物体是正方体，不同物体就会需要不同的位姿调整
+        # LMG-90 为四连杆并联夹爪，闭合过程中指尖会向下伸长约 12~15 mm；
+        # 微堆叠场景下将抓取前 TCP 目标抬高 +0.012 m，使双指闭合弧线刚好避开下层支撑零件并稳稳夹紧 nut18_1
+        obj_pos = wp.transform_get_translation(object_pose[tid])
+        obj_rot = wp.transform_get_rotation(object_pose[tid])
+        des_ee_pose[tid] = wp.transform(wp.vec3(obj_pos[0], obj_pos[1], obj_pos[2] + 0.012), obj_rot)
         gripper_state[tid] = GripperState.OPEN
         if distance_below_threshold(
             wp.transform_get_translation(ee_pose[tid]),
@@ -157,13 +164,29 @@ def infer_state_machine(
                 sm_state[tid] = PickSmState.GRASP_OBJECT
                 sm_wait_time[tid] = 0.0
     elif state == PickSmState.GRASP_OBJECT:
-        des_ee_pose[tid] = object_pose[tid]
+        obj_pos = wp.transform_get_translation(object_pose[tid])
+        obj_rot = wp.transform_get_rotation(object_pose[tid])
+        des_ee_pose[tid] = wp.transform(wp.vec3(obj_pos[0], obj_pos[1], obj_pos[2] + 0.012), obj_rot)
         gripper_state[tid] = GripperState.CLOSE
         # wait for a while
         if sm_wait_time[tid] >= PickSmWaitTime.GRASP_OBJECT:
-            # move to next state and reset wait time
-            sm_state[tid] = PickSmState.LIFT_OBJECT
+            # move to vertical extraction state to avoid sweeping neighboring stacked parts
+            sm_state[tid] = PickSmState.EXTRACT_UP
             sm_wait_time[tid] = 0.0
+    elif state == PickSmState.EXTRACT_UP:
+        # 保持抓取瞬间的水平位置，先垂直抬升至 z=0.18m 脱离微堆叠区域
+        obj_pos = wp.transform_get_translation(object_pose[tid])
+        obj_rot = wp.transform_get_rotation(object_pose[tid])
+        des_ee_pose[tid] = wp.transform(wp.vec3(obj_pos[0], obj_pos[1], 0.18), obj_rot)
+        gripper_state[tid] = GripperState.CLOSE
+        if distance_below_threshold(
+            wp.transform_get_translation(ee_pose[tid]),
+            wp.transform_get_translation(des_ee_pose[tid]),
+            position_threshold,
+        ):
+            if sm_wait_time[tid] >= PickSmWaitTime.EXTRACT_UP:
+                sm_state[tid] = PickSmState.LIFT_OBJECT
+                sm_wait_time[tid] = 0.0
     elif state == PickSmState.LIFT_OBJECT:
         des_ee_pose[tid] = des_object_pose[tid]
         gripper_state[tid] = GripperState.CLOSE
@@ -267,9 +290,9 @@ class PickAndLiftSm:
         self.des_place_ee_pose = torch.zeros((self.num_envs, 7), device=self.device)
         self.des_place_ee_pose[:, 6] = 1.0  # 确保四元数合法 (w=1)   这里只初始化这个des_place_ee_pose，在下面计算那里再设置具体数值再传到warp
 
-        # approach above object offset
+        # approach above object offset (clear tallest neighboring parts in the micro-stack)
         self.offset = torch.zeros((self.num_envs, 7), device=self.device)
-        self.offset[:, 2] = 0.1
+        self.offset[:, 2] = 0.13
         self.offset[:, -1] = 1.0  # warp expects quaternion as (x, y, z, w)
 
         # convert to warp
@@ -400,6 +423,20 @@ def main():
     MAX_EE_SPEED = 0.50  # m/s，初始建议 10cm/s
     #planned_pos = None
 
+    step_count = 0
+    prev_state0 = -1
+    state_names = {
+        0: "REST",
+        1: "APPROACH_ABOVE_OBJECT",
+        2: "APPROACH_OBJECT",
+        3: "GRASP_OBJECT",
+        4: "EXTRACT_UP",
+        5: "LIFT_OBJECT",
+        6: "PLACE_OBJECT",
+        7: "RELEASE_OBJECT",
+        8: "RETREAT",
+        9: "DONE",
+    }
 
     while simulation_app.is_running():
 
@@ -409,6 +446,7 @@ def main():
             # 1. 执行上一控制周期的动作
             # ==================================================
             obs, rewards, terminated, time_outs, extras = env.step(actions)
+            step_count += 1
 
             # 合并所有 Episode 结束条件
             reset_buf = terminated | time_outs
@@ -501,6 +539,20 @@ def main():
             # ==================================================
             actions = target_actions.clone()
             actions[:, :3] = planned_pos
+
+            cur_state0 = int(pick_sm.sm_state[0].item())
+            if cur_state0 != prev_state0:
+                nut_p = object_position[0].tolist()
+                ee_p = tcp_rest_position[0].tolist()
+                print(
+                    f"[Step {step_count:4d}] FSM -> {state_names.get(cur_state0, cur_state0)} | "
+                    f"target nut18_1=({nut_p[0]:.3f}, {nut_p[1]:.3f}, {nut_p[2]:.3f}) | "
+                    f"ee=({ee_p[0]:.3f}, {ee_p[1]:.3f}, {ee_p[2]:.3f})"
+                )
+                prev_state0 = cur_state0
+
+            if args_cli.max_steps > 0 and step_count >= args_cli.max_steps:
+                break
 
 
     # close the environment

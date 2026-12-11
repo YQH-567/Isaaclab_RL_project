@@ -5,6 +5,8 @@ logs/
 outputs/
 未经验证/
 act_manipulation/
+components/
+
 
 # # vscode环境
 # .vscode/
